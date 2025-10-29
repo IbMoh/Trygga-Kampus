@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -30,6 +31,10 @@ import com.example.tryggakampus.presentation.advicePage.AdvicePage
 import com.example.tryggakampus.presentation.surveyPage.SurveyPage
 import com.example.tryggakampus.presentation.authentication.loginPage.LoginPage
 import com.example.tryggakampus.presentation.authentication.registerPage.RegisterPage
+import com.example.tryggakampus.presentation.habitTracker.HabitTrackerPage
+import com.example.tryggakampus.presentation.habitTracker.HabitTrackerViewModel
+import com.example.tryggakampus.data.repository.LocalHabitRepository
+
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -60,6 +65,10 @@ sealed interface Routes {
 
     @Serializable  data class FormPage(val title: String = "Form"): Routes {
         override fun routeName() = "FormPage"
+    }
+
+    @Serializable data class HabitTrackerPage(val title: String = "Habit Tracker"): Routes {
+        override fun routeName() = "HabitTrackerPage"
     }
 
     @Serializable object StoriesNavGraph {
@@ -93,14 +102,18 @@ sealed interface Routes {
 
 @Composable
 fun Navigation(
-    children: @Composable() (page: @Composable()() -> Unit) -> Unit
+    children: @Composable (navController: NavHostController, page: @Composable () -> Unit) -> Unit
 ) {
     val navController = rememberNavController()
+    val showBars = remember { mutableStateOf(true) }
 
     observeAuthStateChanges(navController)
 
-    CompositionLocalProvider(LocalNavController provides navController) {
-        children {
+    CompositionLocalProvider(
+        LocalNavController provides navController,
+        LocalShowBars provides showBars
+    ) {
+        children(navController) {
             NavHost(navController = navController, startDestination = Routes.LandingPage()) {
                 composable<Routes.LandingPage> {
                     val args = it.toRoute<Routes.LandingPage>()
@@ -109,7 +122,7 @@ fun Navigation(
 
                 composable<Routes.ProfilePage> {
                     val args = it.toRoute<Routes.ProfilePage>()
-                    ProfilePage(args.title)
+                    ProfilePage()
                 }
 
                 composable<Routes.ArticlesPage> {
@@ -124,6 +137,18 @@ fun Navigation(
                 composable<Routes.SurveyPage> {
                     val args = it.toRoute<Routes.SurveyPage>()
                     SurveyPage(args.title)
+                }
+
+                composable<Routes.HabitTrackerPage> {
+                    val args = it.toRoute<Routes.HabitTrackerPage>()
+                    // Get the LocalContext to pass to the repository
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val habitRepository = LocalHabitRepository(context)
+                    val viewModel = HabitTrackerViewModel(habitRepository)
+                    HabitTrackerPage(
+                        viewModel = viewModel,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
                 }
 
                 navigation<Routes.StoriesNavGraph> (startDestination = Routes.StoriesNavGraph.StoriesPage) {
