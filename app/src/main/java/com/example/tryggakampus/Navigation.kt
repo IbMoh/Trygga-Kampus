@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -30,8 +31,15 @@ import com.example.tryggakampus.presentation.advicePage.AdvicePage
 import com.example.tryggakampus.presentation.surveyPage.SurveyPage
 import com.example.tryggakampus.presentation.authentication.loginPage.LoginPage
 import com.example.tryggakampus.presentation.authentication.registerPage.RegisterPage
+import com.example.tryggakampus.presentation.habitTracker.HabitTrackerPage
+import com.example.tryggakampus.presentation.habitTracker.HabitTrackerViewModel
+import com.example.tryggakampus.data.repository.LocalHabitRepository
+
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+
+import com.example.tryggakampus.presentation.game.ScratchGamePage
+import com.example.tryggakampus.presentation.selfassessment.SelfAssessmentPage
 
 import kotlinx.serialization.Serializable
 
@@ -45,6 +53,7 @@ sealed interface Routes {
     @Serializable data class LandingPage(val title: String = "Home"): Routes {
         override fun routeName() = "LandingPage"
     }
+
 
     @Serializable data class SettingsPage(val title: String = "Settings"): Routes {
         override fun routeName() = "SettingsPage"
@@ -62,6 +71,10 @@ sealed interface Routes {
         override fun routeName() = "FormPage"
     }
 
+    @Serializable data class HabitTrackerPage(val title: String = "Habit Tracker"): Routes {
+        override fun routeName() = "HabitTrackerPage"
+    }
+
     @Serializable object StoriesNavGraph {
         @Serializable data object StoriesPage: Routes {
             override fun routeName() = "StoriesPage"
@@ -72,6 +85,17 @@ sealed interface Routes {
         }
     }
 
+    // New Videos nav graph
+    @kotlinx.serialization.Serializable object VideosNavGraph {
+        @kotlinx.serialization.Serializable data object VideosPage: Routes {
+            override fun routeName() = "VideosPage"
+        }
+        // Pass only the file name to avoid slashes in route params
+        @kotlinx.serialization.Serializable data class VideoPlayer(val fileName: String = ""): Routes {
+            override fun routeName() = "VideoPlayer"
+        }
+    }
+
     @Serializable data class AdvicePage(val title: String = "Advice"): Routes {
         override fun routeName() = "AdvicePage"
     }
@@ -79,7 +103,11 @@ sealed interface Routes {
     @Serializable data class SurveyPage(val title: String = "Survey"): Routes {
         override fun routeName() = "SurveyPage"
     }
-
+    // inside sealed interface Routes
+    @Serializable
+    data class ScratchGamePage(val title: String = "Game"): Routes {
+        override fun routeName() = "ScratchGamePage"
+    }
     @Serializable data object Authentication {
         @Serializable data object LoginPage: Routes {
             override fun routeName() = "LoginPage"
@@ -89,18 +117,30 @@ sealed interface Routes {
             override fun routeName() = "RegisterPage"
         }
     }
+
+    @kotlinx.serialization.Serializable data class SelfAssessmentPage(val title: String = "Self-assessment"): Routes {
+        override fun routeName() = "SelfAssessmentPage"
+    }
+    @kotlinx.serialization.Serializable
+    data class VoiceNotePage(val title: String = "Voice Note"): Routes {
+        override fun routeName() = "VoiceNotePage"
+    }
 }
 
 @Composable
 fun Navigation(
-    children: @Composable() (page: @Composable()() -> Unit) -> Unit
+    children: @Composable (navController: NavHostController, page: @Composable () -> Unit) -> Unit
 ) {
     val navController = rememberNavController()
+    val showBars = remember { mutableStateOf(true) }
 
     observeAuthStateChanges(navController)
 
-    CompositionLocalProvider(LocalNavController provides navController) {
-        children {
+    CompositionLocalProvider(
+        LocalNavController provides navController,
+        LocalShowBars provides showBars
+    ) {
+        children(navController) {
             NavHost(navController = navController, startDestination = Routes.LandingPage()) {
                 composable<Routes.LandingPage> {
                     val args = it.toRoute<Routes.LandingPage>()
@@ -109,8 +149,13 @@ fun Navigation(
 
                 composable<Routes.ProfilePage> {
                     val args = it.toRoute<Routes.ProfilePage>()
-                    ProfilePage(args.title)
+                    ProfilePage()
                 }
+
+                composable<Routes.ScratchGamePage> {
+                    ScratchGamePage() // we’ll create this Composable below
+                }
+
 
                 composable<Routes.ArticlesPage> {
                     ArticlesPage()
@@ -124,6 +169,22 @@ fun Navigation(
                 composable<Routes.SurveyPage> {
                     val args = it.toRoute<Routes.SurveyPage>()
                     SurveyPage(args.title)
+                }
+
+                composable<Routes.HabitTrackerPage> {
+                    val args = it.toRoute<Routes.HabitTrackerPage>()
+                    // Get the LocalContext to pass to the repository
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val habitRepository = LocalHabitRepository(context)
+                    val viewModel = HabitTrackerViewModel(habitRepository)
+                    HabitTrackerPage(
+                        viewModel = viewModel,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable<Routes.SelfAssessmentPage> {
+                    SelfAssessmentPage()
                 }
 
                 navigation<Routes.StoriesNavGraph> (startDestination = Routes.StoriesNavGraph.StoriesPage) {
@@ -146,10 +207,26 @@ fun Navigation(
                     }
                 }
 
+                // Videos navigation graph
+                navigation<Routes.VideosNavGraph>(startDestination = Routes.VideosNavGraph.VideosPage) {
+                    composable<Routes.VideosNavGraph.VideosPage> {
+                        com.example.tryggakampus.presentation.videosPage.VideosPage()
+                    }
+                    composable<Routes.VideosNavGraph.VideoPlayer> {
+                        val args = it.toRoute<Routes.VideosNavGraph.VideoPlayer>()
+                        val assetPath = "videos/" + args.fileName
+                        com.example.tryggakampus.presentation.videosPage.VideoPlayerPage(assetPath = assetPath)
+                    }
+                }
+
                 composable<Routes.AdvicePage> {
                     AdvicePage()
                 }
 
+                composable<Routes.VoiceNotePage> {
+                    // Navigate to the Compose-based VoiceNote screen (Compose-native)
+                    com.example.tryggakampus.presentation.voice.VoiceNoteScreen()
+                }
                 composable<Routes.SettingsPage> {
                     val args = it.toRoute<Routes.SettingsPage>()
                     val vm = viewModel<SettingsPageViewModel>()
